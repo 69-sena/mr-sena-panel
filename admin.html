@@ -1,0 +1,262 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MR. SENA | Control Panel</title>
+<style>
+:root{
+  --bg:#090810;--panel:#14121e;--border:#292438;
+  --purple:#9b5cff;--text:#f4f0ff;--muted:#9690a5;
+  --red:#ff526c;--green:#42d9a0;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font-family:Arial,sans-serif;
+}
+header{
+  padding:20px;border-bottom:1px solid var(--border);
+  display:flex;justify-content:space-between;align-items:center;
+}
+.logo{font-weight:900;letter-spacing:2px}
+.logo span{color:var(--purple)}
+main{max-width:1100px;margin:auto;padding:20px}
+.card{
+  background:var(--panel);border:1px solid var(--border);
+  border-radius:14px;padding:18px;margin-bottom:16px;
+}
+h2{font-size:17px;margin-top:0}
+small,.muted{color:var(--muted)}
+input,select{
+  width:100%;padding:13px;margin:7px 0 12px;
+  background:#0c0a14;border:1px solid var(--border);
+  border-radius:9px;color:white;
+}
+button{
+  border:0;border-radius:9px;padding:12px 16px;
+  background:var(--purple);color:white;
+  font-weight:bold;cursor:pointer;margin:4px 0;
+}
+button.secondary{background:#292438}
+button.danger{background:#8d293c}
+.grid{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:12px;
+}
+.stat strong{font-size:25px;display:block;margin-top:10px}
+.stat small{font-size:11px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>*{flex:1}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{padding:12px 8px;border-bottom:1px solid var(--border);text-align:left}
+th{color:var(--muted)}
+.status{color:var(--green)}
+#message{margin:12px 0;color:var(--green);white-space:pre-wrap}
+.hidden{display:none}
+.keybox{
+  background:#090810;padding:12px;border:1px dashed var(--purple);
+  border-radius:9px;overflow-wrap:anywhere;margin:10px 0;
+}
+@media(max-width:600px){
+  .grid{grid-template-columns:1fr 1fr}
+  main{padding:12px}
+  table{font-size:10px}
+  td,th{padding:9px 5px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">MR. <span>SENA</span></div>
+  <small>CONTROL PANEL · V1.0</small>
+</header>
+
+<main>
+<section class="card" id="login">
+  <h2>Admin Authentication</h2>
+  <p class="muted">Masukkan alamat API dan Admin Token.</p>
+  <input id="api" value="https://mr-sena-api.haryasena042.workers.dev"
+    placeholder="API URL">
+  <input id="token" type="password" placeholder="ADMIN TOKEN">
+  <button onclick="connect()">CONNECT PANEL</button>
+</section>
+
+<section id="panel" class="hidden">
+  <div class="row">
+    <div class="card stat">
+      <small>LICENSE TOTAL</small><strong id="total">0</strong>
+    </div>
+    <div class="card stat">
+      <small>ACTIVE</small><strong id="active">0</strong>
+    </div>
+    <div class="card stat">
+      <small>REVOKED</small><strong id="revoked">0</strong>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>License Management</h2>
+    <input id="licenseLabel" placeholder="License label / nama pengguna">
+    <input id="devices" type="number" min="1" max="20"
+      value="1" placeholder="Maximum devices">
+    <label class="muted">Tanggal kedaluwarsa (opsional)</label>
+    <input id="expiry" type="date">
+    <button onclick="createLicense()">+ CREATE LICENSE</button>
+    <div id="licenseResult"></div>
+  </div>
+
+  <div class="card">
+    <h2>API Key Management</h2>
+    <input id="apiLabel" placeholder="API Key label">
+    <button onclick="createApi()">+ GENERATE API KEY</button>
+    <div id="apiResult"></div>
+    <small>API Key hanya ditampilkan sekali saat dibuat.</small>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <h2>License Database</h2>
+      <button class="secondary" onclick="loadLicenses()">REFRESH</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>LABEL</th><th>STATUS</th>
+            <th>EXPIRES</th><th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="licenses"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <button class="danger" onclick="logout()">DISCONNECT</button>
+</section>
+<div id="message"></div>
+</main>
+
+<script>
+let base="",secret="";
+
+async function request(path,method="GET",data=null){
+  const response=await fetch(base+path,{
+    method,
+    headers:{
+      "Authorization":"Bearer "+secret,
+      "Content-Type":"application/json"
+    },
+    body:data?JSON.stringify(data):undefined
+  });
+  const result=await response.json();
+  if(!response.ok) throw new Error(result.message||"Request failed");
+  return result;
+}
+
+function msg(text,error=false){
+  const el=document.getElementById("message");
+  el.style.color=error?"#ff526c":"#42d9a0";
+  el.textContent=text;
+}
+
+async function connect(){
+  base=document.getElementById("api").value.trim().replace(/\/+$/,"");
+  secret=document.getElementById("token").value;
+  if(!base||!secret)return msg("API URL dan token wajib diisi.",true);
+  try{
+    await loadLicenses();
+    document.getElementById("login").classList.add("hidden");
+    document.getElementById("panel").classList.remove("hidden");
+    msg("MR. SENA Control Panel connected.");
+  }catch(e){msg(e.message,true);}
+}
+
+async function loadLicenses(){
+  const data=await request("/admin/licenses");
+  const items=data.licenses||[];
+  document.getElementById("total").textContent=items.length;
+  document.getElementById("active").textContent=
+    items.filter(x=>x.status==="active").length;
+  document.getElementById("revoked").textContent=
+    items.filter(x=>x.status==="revoked").length;
+
+  document.getElementById("licenses").innerHTML=items.map(x=>`
+    <tr>
+      <td>${x.id}</td>
+      <td>${escapeHTML(x.label)}<br><small>${escapeHTML(x.license_prefix)}</small></td>
+      <td>${escapeHTML(x.status)}</td>
+      <td>${escapeHTML(x.expires_at||"Never")}</td>
+      <td>${x.status==="active"?
+        `<button class="danger" onclick="revoke(${x.id})">REVOKE</button>`:"—"}
+      </td>
+    </tr>`).join("");
+}
+
+function escapeHTML(value){
+  return String(value??"").replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",
+    '"':"&quot;","'":"&#39;"
+  })[c]);
+}
+
+async function createLicense(){
+  try{
+    const label=document.getElementById("licenseLabel").value.trim();
+    const max=Number(document.getElementById("devices").value);
+    const date=document.getElementById("expiry").value;
+    if(!label||!Number.isInteger(max)||max<1||max>20)
+      throw new Error("Isi label dan jumlah perangkat 1-20.");
+    const result=await request("/admin/licenses","POST",{
+      label,max_devices:max,
+      expires_at:date?date+"T23:59:59Z":null
+    });
+    showKey("licenseResult",result.license_key);
+    await loadLicenses();
+    msg("License berhasil dibuat.");
+  }catch(e){msg(e.message,true);}
+}
+
+async function createApi(){
+  try{
+    const label=document.getElementById("apiLabel").value.trim();
+    if(!label)throw new Error("Masukkan label API.");
+    const result=await request("/admin/api-keys","POST",{label});
+    showKey("apiResult",result.api_key);
+    msg("API Key berhasil dibuat.");
+  }catch(e){msg(e.message,true);}
+}
+
+function showKey(id,key){
+  document.getElementById(id).innerHTML=
+    `<div class="keybox"><b>${escapeHTML(key)}</b>
+    <button onclick="copyKey('${id}')">COPY KEY</button></div>`;
+}
+
+function copyKey(id){
+  const key=document.querySelector("#"+id+" .keybox b")?.textContent;
+  if(key)navigator.clipboard.writeText(key).then(
+    ()=>msg("Key berhasil disalin.")
+  ).catch(()=>msg("Salin key secara manual.",true));
+}
+
+async function revoke(id){
+  if(!confirm("Nonaktifkan license ID "+id+"?"))return;
+  try{
+    await request("/admin/licenses/"+id+"/revoke","POST",{});
+    await loadLicenses();
+    msg("License berhasil dinonaktifkan.");
+  }catch(e){msg(e.message,true);}
+}
+
+function logout(){
+  secret="";
+  base="";
+  document.getElementById("token").value="";
+  document.getElementById("panel").classList.add("hidden");
+  document.getElementById("login").classList.remove("hidden");
+  msg("Disconnected.");
+}
+</script>
+</body>
+</html>
